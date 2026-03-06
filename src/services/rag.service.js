@@ -21,22 +21,34 @@ export async function indexDocument(filePath, startChunk = 0) {
   await vectorStore.addDocuments(docsToProcess);
 }
 
+const history = [];
+
 export async function chat(question) {
   const vectorStore = await getVectorStore();
   const relevantChunks = await vectorStore.similaritySearch(question, 3);
   const relevant = relevantChunks.map((c) => c.pageContent).join('\n\n');
 
-  const SYSTEM_PROMPT = `You are an assistant for question-answering tasks. Use the following relevant pieces of retrieved context to answer the question. If you don't know the answer, say I don't know.`;
+  const SYSTEM_PROMPT = `You are an assistant for question-answering tasks. Use the following relevant pieces of retrieved context to answer the question. If you don't know the answer, say I don't know.\n\nRelevant Context:\n${relevant}`;
 
-  const userQuery = `\nQuestion : ${question}\nRelevant Context : ${relevant}\nAnswer:`;
+  history.push({ role: 'user', content: question });
+
+  if (history.length > 10) {
+    history.splice(0, history.length - 10);
+  }
 
   const completion = await groq.chat.completions.create({
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: userQuery },
+      ...history
     ],
     model: 'openai/gpt-oss-20b',
   });
 
-  return completion.choices?.[0]?.message?.content || null;
+  const answer = completion.choices?.[0]?.message?.content || null;
+
+  if (answer) {
+    history.push({ role: 'assistant', content: answer });
+  }
+
+  return answer;
 }
